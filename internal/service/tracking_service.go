@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"geo-tracker/internal/domain"
@@ -26,7 +27,6 @@ func (s *TrackingService) AuthenticateDevice(ctx context.Context, token string) 
 }
 
 func (s *TrackingService) ProcessLocation(ctx context.Context, device *domain.Device, req domain.IncomingLocationReq) error {
-	// Фільтрація грубого шуму (опціонально)
 	if req.Accuracy != nil && *req.Accuracy > 500 {
 		return ErrLowAccuracy
 	}
@@ -36,65 +36,82 @@ func (s *TrackingService) ProcessLocation(ctx context.Context, device *domain.De
 		recordedAt = req.RecordedAt.UTC()
 	}
 
-	// 1. Отримуємо попередню точку для визначення переходу між геозонами
 	prevLon, prevLat, hasPrev, _ := s.repo.GetLastCoordinates(ctx, device.ID)
 
-	// 2. Зберігаємо нову точку в PostgreSQL
-	if err := s.repo.SaveLocation(ctx, device.ID, req, recordedAt); err != nil {
-		return err
-	}
-
-	// 3. Перевіряємо геозони для поточної та попередньої координат
-	currZones, err := s.repo.GetMatchingGeofences(ctx, device.UserID, req.Longitude, req.Latitude)
+	activeRouteID, err := s.repo.SaveLocation(ctx, device.ID, req, recordedAt)
 	if err != nil {
 		return err
 	}
 
-	prevZones := make(map[int]string)
-	if hasPrev {
-		prevZones, _ = s.repo.GetMatchingGeofences(ctx, device.UserID, prevLon, prevLat)
-	}
+	audienceIDs, _ := s.repo.GetDeviceAudienceUserIDs(ctx, device.ID, device.UserID)
 
-	var alerts []domain.GeofenceAlertEvent
-
-	// Перевірка входу (ENTER): є в поточних, не було в попередніх
-	for zoneID, zoneName := range currZones {
-		if _, wasInside := prevZones[zoneID]; !wasInside {
-			_ = s.repo.SaveGeofenceAlert(ctx, device.ID, zoneID, "ENTER", recordedAt)
-			alerts = append(alerts, domain.GeofenceAlertEvent{
-				GeofenceID:   zoneID,
-				GeofenceName: zoneName,
-				EventType:    "ENTER",
-				CreatedAt:    recordedAt,
-			})
+	for _, uid := range audienceIDs {
+		currZones, err := s.repo.GetMatchingGeofences(ctx, uid, req.Longitude, req.Latitude)
+		if err != nil {
+			continue
 		}
-	}
 
-	// Перевірка виходу (EXIT): було в попередніх, немає в поточних
-	for zoneID, zoneName := range prevZones {
-		if _, stillInside := currZones[zoneID]; !stillInside {
-			_ = s.repo.SaveGeofenceAlert(ctx, device.ID, zoneID, "EXIT", recordedAt)
-			alerts = append(alerts, domain.GeofenceAlertEvent{
-				GeofenceID:   zoneID,
-				GeofenceName: zoneName,
-				EventType:    "EXIT",
-				CreatedAt:    recordedAt,
-			})
+		prevZones := make(map[int]string)
+		if hasPrev {
+			prevZones, _ = s.repo.GetMatchingGeofences(ctx, uid, prevLon, prevLat)
 		}
-	}
 
-	// 4. Миттєво пушимо оновлення на карту власника пристрою через WebSocket
-	s.wsHub.BroadcastToUser(device.UserID, domain.WSMessage{
-		Type:         "location_update",
-		DeviceID:     device.ID,
-		DeviceName:   device.Name,
-		Latitude:     req.Latitude,
-		Longitude:    req.Longitude,
-		Speed:        req.Speed,
-		BatteryLevel: req.BatteryLevel,
-		RecordedAt:   recordedAt,
-		Alerts:       alerts,
-	})
+		var alerts []domain.AlertEvent
+
+		for zoneID, zoneName := range currZones {
+			if _, wasInside := prevZones[zoneID]; !wasInside {
+				zID := zoneID
+				zName := zoneName
+				msg := fmt.Sprintf("%s увійшов у '%s'", device.Name, zoneName)
+				alertID, _ := s.repo.CreateAlert(ctx, uid, device.ID, &zID, activeRouteID, "ENTER", msg, recordedAt)
+				alerts = append(alerts, domain.AlertEvent{
+					ID:           alertID,
+					DeviceID:     device.ID,
+					DeviceName:   device.Name,
+					GeofenceID:   &zID,
+					GeofenceName: &zName,
+					RouteID:      activeRouteID,
+					EventType:    "ENTER",
+					Message:      msg,
+					CreatedAt:    recordedAt,
+				})
+			}
+		}
+
+		for zoneID, zoneName := range prevZones {
+			if _, stillInside := currZones[zoneID]; !stillInside {
+				zID := zoneID
+				zName := zoneName
+				msg := fmt.Sprintf("%s покинув '%s'", device.Name, zoneName)
+				alertID, _ := s.repo.CreateAlert(ctx, uid, device.ID, &zID, activeRouteID, "EXIT", msg, recordedAt)
+				alerts = append(alerts, domain.AlertEvent{
+					ID:           alertID,
+					DeviceID:     device.ID,
+					DeviceName:   device.Name,
+					GeofenceID:   &zID,
+					GeofenceName: &zName,
+					RouteID:      activeRouteID,
+					EventType:    "EXIT",
+					Message:      msg,
+					CreatedAt:    recordedAt,
+				})
+			}
+		}
+
+		s.wsHub.BroadcastToUser(uid, domain.WSMessage{
+			Type:          "location_update",
+			DeviceID:      device.ID,
+			DeviceName:    device.Name,
+			Latitude:      req.Latitude,
+			Longitude:     req.Longitude,
+			Speed:         req.Speed,
+			Accuracy:      req.Accuracy,
+			BatteryLevel:  req.BatteryLevel,
+			ActiveRouteID: activeRouteID,
+			RecordedAt:    recordedAt,
+			Alerts:        alerts,
+		})
+	}
 
 	return nil
 }

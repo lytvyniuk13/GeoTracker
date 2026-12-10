@@ -10,6 +10,7 @@ import (
 	"geo-tracker/internal/service"
 	transportHTTP "geo-tracker/internal/transport/http"
 	"geo-tracker/internal/transport/ws"
+
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,7 +26,6 @@ func main() {
 	}
 	defer pool.Close()
 
-	// Очікуємо готовності БД під час старту контейнера
 	for i := 1; i <= 10; i++ {
 		if err = pool.Ping(ctx); err == nil {
 			break
@@ -44,7 +44,7 @@ func main() {
 
 	trackingSvc := service.NewTrackingService(trackingRepo, wsHub)
 	authSvc := service.NewAuthService(mgmtRepo, cfg.JWTSecret)
-	mgmtSvc := service.NewManagementService(mgmtRepo)
+	mgmtSvc := service.NewManagementService(mgmtRepo, trackingRepo, wsHub)
 
 	trackingHandler := transportHTTP.NewTrackingHandler(trackingSvc, wsHub)
 	mgmtHandler := transportHTTP.NewManagementHandler(authSvc, mgmtSvc)
@@ -60,8 +60,17 @@ func main() {
 			auth.POST("/login", mgmtHandler.Login)
 		}
 
-		api.POST("/locations", trackingHandler.DeviceAuthMiddleware(), trackingHandler.PostLocation)
+		// Маршрути для пристроїв-трекерів (захист за X-Device-Token)
+		tracker := api.Group("")
+		tracker.Use(trackingHandler.DeviceAuthMiddleware())
+		{
+			tracker.POST("/locations", trackingHandler.PostLocation)
+			tracker.GET("/tracker/me", mgmtHandler.TrackerMe)
+			tracker.POST("/tracker/routes/start", mgmtHandler.TrackerStartRoute)
+			tracker.POST("/tracker/routes/stop", mgmtHandler.TrackerStopRoute)
+		}
 
+		// Захищені маршрути панелі моніторингу (JWT)
 		protected := api.Group("")
 		protected.Use(transportHTTP.JWTAuthMiddleware(authSvc))
 		{
@@ -70,10 +79,22 @@ func main() {
 			protected.POST("/devices", mgmtHandler.CreateDevice)
 			protected.GET("/devices", mgmtHandler.ListDevices)
 			protected.DELETE("/devices/:id", mgmtHandler.DeleteDevice)
-			protected.GET("/devices/:id/history", mgmtHandler.GetHistory)
+
+			protected.POST("/devices/:id/routes/start", mgmtHandler.StartRoute)
+			protected.POST("/devices/:id/routes/stop", mgmtHandler.StopRoute)
+			protected.POST("/devices/connect", mgmtHandler.ConnectDevice)
+			protected.GET("/devices/:id/routes", mgmtHandler.ListDeviceRoutes)
+			protected.PATCH("/devices/:id", mgmtHandler.RenameDevice)
+
+			protected.GET("/routes/:routeId", mgmtHandler.GetRouteDetails)
+			protected.PATCH("/routes/:routeId", mgmtHandler.RenameRoute)
+			protected.DELETE("/routes/:routeId", mgmtHandler.DeleteRoute)
 
 			protected.POST("/geofences", mgmtHandler.CreateGeofence)
+			protected.PUT("/geofences/:id", mgmtHandler.UpdateGeofence)
+			protected.DELETE("/geofences/:id", mgmtHandler.DeleteGeofence)
 			protected.GET("/geofences", mgmtHandler.ListGeofences)
+
 			protected.GET("/alerts", mgmtHandler.ListAlerts)
 		}
 	}

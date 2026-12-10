@@ -9,17 +9,26 @@ CREATE TABLE users (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. Об'єкти відстеження (реальні пристрої)
+-- 2. Об'єкти відстеження
 CREATE TABLE devices (
     id              SERIAL PRIMARY KEY,
     user_id         INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name            VARCHAR(100) NOT NULL,
-    device_type     VARCHAR(30) NOT NULL DEFAULT 'phone', -- 'phone', 'tablet', 'laptop', 'desktop'
+    device_type     VARCHAR(30) NOT NULL DEFAULT 'phone',
     is_this_device  BOOLEAN NOT NULL DEFAULT FALSE,
     api_token       VARCHAR(64) UNIQUE NOT NULL,
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     last_seen_at    TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE device_connections (
+    id          SERIAL PRIMARY KEY,
+    watcher_id  INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id   INT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    custom_name VARCHAR(100),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (watcher_id, device_id)
 );
 
 -- Лише один пристрій типу "Цей пристрій" на користувача
