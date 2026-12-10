@@ -9,7 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
     body { background: #0f172a; color: #f8fafc; padding: 16px; display: flex; flex-direction: column; gap: 14px; min-height: 100vh; }
     .card { background: #1e293b; padding: 16px; border-radius: 12px; border: 1px solid #334155; }
-    h1 { font-size: 18px; margin-bottom: 10px; }
+    h1 { font-size: 18px; margin-bottom: 6px; }
     input {
       width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569;
       background: #0f172a; color: #38bdf8; font-family: monospace; margin-bottom: 10px;
@@ -18,9 +18,10 @@
       width: 100%; padding: 12px; border: none; border-radius: 8px;
       font-size: 15px; font-weight: 600; cursor: pointer; margin-bottom: 8px;
     }
-    .btn-start { background: #10b981; color: white; }
-    .btn-stop { background: #ef4444; color: white; display: none; }
-    .btn-sim { background: #3b82f6; color: white; }
+    .btn-start { background: #2563eb; color: white; }
+    .btn-stop { background: #dc2626; color: white; display: none; }
+    .btn-rec-start { background: #059669; color: white; }
+    .btn-rec-stop { background: #d97706; color: white; display: none; }
     .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; margin-top: 8px; }
     .stat-box { background: #0f172a; padding: 8px; border-radius: 6px; }
     #mini-map { height: 260px; border-radius: 12px; border: 1px solid #334155; }
@@ -28,11 +29,16 @@
 </head>
 <body>
   <div class="card">
-    <h1>GPS-передавач пристрою</h1>
-    <input type="text" id="device-token" placeholder="Вставте api_token (trk_...)" />
+    <h1 id="device-title">GPS-трекер пристрою</h1>
+    <p id="device-subtitle" style="font-size:13px; color:#94a3b8; margin-bottom:10px;">Реальний передавач геоданих</p>
+
+    <input type="text" id="device-token" placeholder="Вставте api_token (trk_...)" onchange="loadDeviceStatus()" />
+
     <button class="btn-start" id="btn-start" onclick="startTracking()">Почати передачу GPS</button>
-    <button class="btn-stop" id="btn-stop" onclick="stopTracking()">Зупинити трекінг</button>
-    <button class="btn-sim" onclick="sendSimulatedStep()">Надіслати тестовий крок (для ПК)</button>
+    <button class="btn-stop" id="btn-stop" onclick="stopTracking()">Зупинити передачу GPS</button>
+
+    <button class="btn-rec-start" id="btn-rec-start" onclick="toggleDeviceRoute(false)">Почати запис маршруту</button>
+    <button class="btn-rec-stop" id="btn-rec-stop" onclick="toggleDeviceRoute(true)">Зупинити запис маршруту</button>
 
     <div id="log" style="font-size:13px; color:#94a3b8; margin-top:6px;">Очікування запуску...</div>
     <div class="stats">
@@ -50,17 +56,45 @@
     const params = new URLSearchParams(location.search);
     if (params.get('token')) {
       document.getElementById('device-token').value = params.get('token');
+    } else if (localStorage.getItem('this_device_token')) {
+      document.getElementById('device-token').value = localStorage.getItem('this_device_token');
     }
 
     const map = L.map('mini-map').setView([49.8397, 24.0297], 14);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
     let marker = null;
     let watchId = null;
+    let wakeLock = null;
     let sentCount = 0;
 
-    // Початкові координати для тестового кроку з ПК (центр Львова)
-    let simLat = 49.8397;
-    let simLon = 24.0297;
+    async function loadDeviceStatus() {
+      const token = document.getElementById('device-token').value.trim();
+      if (!token) return;
+      try {
+        const res = await fetch('/api/tracker/me', {
+          headers: { 'X-Device-Token': token }
+        });
+        if (!res.ok) return;
+        const dev = await res.json();
+        document.getElementById('device-title').textContent = dev.name;
+        const isRec = Boolean(dev.active_route_id);
+        document.getElementById('btn-rec-start').style.display = isRec ? 'none' : 'block';
+        document.getElementById('btn-rec-stop').style.display = isRec ? 'block' : 'none';
+      } catch {}
+    }
+
+    async function toggleDeviceRoute(isRecording) {
+      const token = document.getElementById('device-token').value.trim();
+      if (!token) { alert('Вкажіть api_token пристрою!'); return; }
+      const action = isRecording ? 'stop' : 'start';
+      const res = await fetch(`/api/tracker/routes/${action}`, {
+        method: 'POST',
+        headers: { 'X-Device-Token': token }
+      });
+      if (res.ok) {
+        await loadDeviceStatus();
+      }
+    }
 
     async function getBatteryLevel() {
       if (!navigator.getBattery) return null;
@@ -74,10 +108,7 @@
 
     async function sendPoint(lat, lon, speed, accuracy) {
       const token = document.getElementById('device-token').value.trim();
-      if (!token) {
-        alert('Вкажіть api_token пристрою!');
-        return;
-      }
+      if (!token) return;
 
       const battery_level = await getBatteryLevel();
       const payload = {
@@ -120,11 +151,17 @@
       }
     }
 
-    function startTracking() {
+    async function startTracking() {
       if (!navigator.geolocation) {
         alert('Ваш браузер не підтримує Geolocation API');
         return;
       }
+
+      // Утримуємо екран активним під час прогулянки
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      }
+
       document.getElementById('btn-start').style.display = 'none';
       document.getElementById('btn-stop').style.display = 'block';
       document.getElementById('log').textContent = 'Отримання сигналу GPS...';
@@ -151,16 +188,16 @@
         navigator.geolocation.clearWatch(watchId);
         watchId = null;
       }
+      if (wakeLock !== null) {
+        wakeLock.release();
+        wakeLock = null;
+      }
       document.getElementById('btn-start').style.display = 'block';
       document.getElementById('btn-stop').style.display = 'none';
-      document.getElementById('log').textContent = 'Трекінг зупинено.';
+      document.getElementById('log').textContent = 'Передачу GPS зупинено.';
     }
 
-    function sendSimulatedStep() {
-      simLat += (Math.random() - 0.3) * 0.0008;
-      simLon += (Math.random() - 0.3) * 0.0008;
-      sendPoint(simLat, simLon, 1.4, 5);
-    }
+    loadDeviceStatus();
   </script>
 </body>
 </html>
