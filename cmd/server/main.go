@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 	"time"
 
 	"geo-tracker/internal/config"
@@ -51,6 +52,9 @@ func main() {
 
 	r := gin.Default()
 	r.Static("/web", "./web")
+	r.GET("/", func(c *gin.Context) {
+		c.Redirect(http.StatusFound, "/web/index.html")
+	})
 
 	api := r.Group("/api")
 	{
