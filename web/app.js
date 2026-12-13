@@ -168,14 +168,15 @@ function connectWebSocket() {
   socket.onmessage = (event) => {
     const msg = JSON.parse(event.data);
 
-    if (msg.type === 'location_update') {
-      updateDeviceMarker(msg.device_id, msg.device_name, msg.latitude, msg.longitude, msg.speed, msg.battery_level, msg.recorded_at);
+  if (msg.type === 'location_update') {
+      updateDeviceMarker(msg.device_id, msg.device_name, msg.latitude, msg.longitude, msg.speed, msg.accuracy, msg.battery_level, msg.recorded_at);
 
       const dev = devicesCache.find(d => d.id === msg.device_id);
       if (dev) {
         dev.last_latitude = msg.latitude;
         dev.last_longitude = msg.longitude;
         dev.last_speed = msg.speed;
+        dev.last_accuracy = msg.accuracy;
         dev.last_battery = msg.battery_level;
       }
 
@@ -204,15 +205,19 @@ function connectWebSocket() {
   };
 }
 
-function updateDeviceMarker(deviceId, deviceName, lat, lon, speed, battery, recordedAt) {
+function updateDeviceMarker(deviceId, deviceName, lat, lon, speed, accuracy, battery, recordedAt) {
   if (lat === null || lat === undefined || lon === null || lon === undefined) return;
   const pos = [lat, lon];
   const speedKmh = ((speed || 0) * 3.6).toFixed(1);
+  const accStr = accuracy !== null && accuracy !== undefined ? `${Math.round(accuracy)} м` : 'н/д';
   const batStr = battery !== null && battery !== undefined ? `${battery}%` : 'н/д';
   const timeStr = recordedAt ? new Date(recordedAt).toLocaleTimeString() : 'щойно';
 
   const popupHtml = `
     <strong>${deviceName}</strong><br/>
+    Широта: ${Number(lat).toFixed(6)}<br/>
+    Довгота: ${Number(lon).toFixed(6)}<br/>
+    Точність: ${accStr}<br/>
     Швидкість: ${speedKmh} км/год<br/>
     Батарея: ${batStr}<br/>
     Оновлено: ${timeStr}
@@ -435,7 +440,7 @@ async function loadDevices() {
 
   devicesCache.forEach(dev => {
     if (dev.last_latitude !== null && dev.last_longitude !== null) {
-      updateDeviceMarker(dev.id, dev.name, dev.last_latitude, dev.last_longitude, dev.last_speed, dev.last_battery, dev.last_seen_at);
+      updateDeviceMarker(dev.id, dev.name, dev.last_latitude, dev.last_longitude, dev.last_speed, dev.last_accuracy, dev.last_battery, dev.last_seen_at);
     }
 
     const isCurrentBrowserDevice = !dev.is_connected && (
@@ -445,7 +450,6 @@ async function loadDevices() {
     const isWatchingTarget = dev.is_connected || (!isCurrentBrowserDevice);
     const isWatchedByOthers = Array.isArray(dev.watchers) && dev.watchers.length > 0;
     const isRecording = Boolean(dev.active_route_id);
-    const trackerUrl = `${location.origin}/web/tracker.html?token=${dev.api_token}`;
 
     const card = document.createElement('div');
     card.className = 'item-card';
@@ -487,7 +491,6 @@ async function loadDevices() {
           : `<button class="btn btn-success btn-sm" onclick="toggleRouteRecording(${dev.id}, false)">Почати маршрут</button>`
         }
         <button class="btn btn-secondary btn-sm" onclick="openDeviceRoutes(${dev.id}, '${escapeHtml(dev.name)}')">Історія маршрутів</button>
-        <a href="${trackerUrl}" target="_blank" style="color:#38bdf8; font-size:12px; align-self:center; padding:0 4px;">Трекер ↗</a>
         <button class="btn btn-danger btn-sm" onclick="confirmDeleteDevice(${dev.id}, '${escapeHtml(dev.name)}', ${dev.is_connected})">${dev.is_connected ? "Від'єднати" : 'Видалити'}</button>
       </div>
     `;
@@ -691,7 +694,7 @@ async function renderRouteOnMap(routeId, fitBounds = true) {
 
     inspectMarker.setLatLng([p.latitude, p.longitude]).addTo(routeLayerGroup);
     inspectMarker.bindPopup(`
-      <strong>Пакет #${bestIdx + 1} із ${pts.length}</strong><br/>
+      <strong>Пакет №${bestIdx + 1} із ${pts.length}</strong><br/>
       Час: ${new Date(p.recorded_at).toLocaleTimeString()}<br/>
       Координати: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}<br/>
       Швидкість: ${spdKmh} км/год<br/>
