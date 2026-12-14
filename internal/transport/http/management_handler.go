@@ -63,6 +63,10 @@ func (h *ManagementHandler) CreateDevice(c *gin.Context) {
 
 	device, err := h.mgmtSvc.CreateDevice(c.Request.Context(), userID, req)
 	if err != nil {
+		if errors.Is(err, repository.ErrDeviceAlreadyExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "не вдалося створити пристрій"})
 		return
 	}

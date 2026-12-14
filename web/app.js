@@ -300,10 +300,18 @@ async function submitCreateDevice() {
 
   let url, payload;
   if (createDeviceMode === 'this') {
-    // Перевіряємо, чи в цьому браузері вже створено "Цей пристрій"
+    const currentClientUID = getOrCreateClientUID();
     const existingLocalToken = localStorage.getItem('this_device_token');
-    if (existingLocalToken && devicesCache.some(d => d.api_token === existingLocalToken)) {
-      errEl.textContent = 'Пристрій типу «Цей пристрій» вже існує для цього девайсу.';
+
+    const alreadyCreatedOnThisGadget = devicesCache.some(d =>
+      !d.is_connected && (
+        (d.client_uid && d.client_uid === currentClientUID) ||
+        (!d.client_uid && existingLocalToken && d.api_token === existingLocalToken)
+      )
+    );
+
+    if (alreadyCreatedOnThisGadget) {
+      errEl.textContent = 'Цей фізичний пристрій вже зареєстровано у вашому акаунті.';
       return;
     }
 
@@ -311,7 +319,12 @@ async function submitCreateDevice() {
     const name = document.getElementById('this-device-name').value.trim();
     if (!name) { errEl.textContent = 'Вкажіть назву пристрою'; return; }
     url = '/api/devices';
-    payload = { name, device_type: detected.deviceType, is_this_device: true };
+    payload = {
+      name,
+      device_type: detected.deviceType,
+      is_this_device: true,
+      client_uid: currentClientUID
+    };
   } else {
     const api_token = document.getElementById('connect-device-token').value.trim().toUpperCase();
     const name = document.getElementById('connect-device-name').value.trim();
@@ -353,6 +366,18 @@ async function copyTokenText(tokenText, btnEl) {
   const orig = btnEl.textContent;
   btnEl.textContent = 'Скопійовано ✓';
   setTimeout(() => { btnEl.textContent = orig; }, 1500);
+}
+
+// --- Створення унікального ідентифікатора для фізичного пристрою (для "Цього пристрою") ---
+function getOrCreateClientUID() {
+  let uid = localStorage.getItem('device_client_uid');
+  if (!uid) {
+    uid = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem('device_client_uid', uid);
+  }
+  return uid;
 }
 
 // --- Передача GPS прямо з "Цього пристрою" у головному вікні ---
@@ -437,6 +462,7 @@ async function loadDevices() {
 
   const typeNames = { phone: 'Смартфон', tablet: 'Планшет', laptop: 'Ноутбук', desktop: 'ПК' };
   const localThisToken = localStorage.getItem('this_device_token');
+  const currentClientUID = getOrCreateClientUID();
 
   devicesCache.forEach(dev => {
     if (dev.last_latitude !== null && dev.last_longitude !== null) {
@@ -444,9 +470,10 @@ async function loadDevices() {
     }
 
     const isCurrentBrowserDevice = !dev.is_connected && (
-      (localThisToken && dev.api_token === localThisToken) ||
-      (!localThisToken && dev.is_this_device)
+      (dev.client_uid && dev.client_uid === currentClientUID) ||
+      (!dev.client_uid && localThisToken && dev.api_token === localThisToken)
     );
+    
     const isWatchingTarget = dev.is_connected || (!isCurrentBrowserDevice);
     const isWatchedByOthers = Array.isArray(dev.watchers) && dev.watchers.length > 0;
     const isRecording = Boolean(dev.active_route_id);

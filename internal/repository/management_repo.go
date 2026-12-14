@@ -10,12 +10,14 @@ import (
 	"geo-tracker/internal/domain"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
-	ErrNotFound      = errors.New("сутність не знайдено")
-	ErrTokenNotFound = errors.New("пристрій із таким токеном не знайдено")
+	ErrNotFound            = errors.New("сутність не знайдено")
+	ErrTokenNotFound       = errors.New("пристрій із таким токеном не знайдено")
+	ErrDeviceAlreadyExists = errors.New("цей фізичний пристрій вже зареєстровано на вашому акаунті")
 )
 
 type ManagementRepo struct {
@@ -52,17 +54,26 @@ func (r *ManagementRepo) GetUserByEmail(ctx context.Context, email string) (*dom
 
 // --- Devices & Connections ---
 
-func (r *ManagementRepo) CreateDevice(ctx context.Context, userID int, name, deviceType string, isThisDevice bool, apiToken string) (*domain.DeviceWithDetails, error) {
+func (r *ManagementRepo) CreateDevice(ctx context.Context, userID int, name, deviceType string, isThisDevice bool, clientUID, apiToken string) (*domain.DeviceWithDetails, error) {
+	var clientUIDPtr *string
+	if trimmed := strings.TrimSpace(clientUID); trimmed != "" {
+		clientUIDPtr = &trimmed
+	}
+
 	query := `
-		INSERT INTO devices (user_id, name, device_type, is_this_device, api_token)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, name, device_type, is_this_device, api_token, is_active, last_seen_at, created_at`
+		INSERT INTO devices (user_id, name, device_type, is_this_device, client_uid, api_token)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id, name, device_type, is_this_device, client_uid, api_token, is_active, last_seen_at, created_at`
 
 	var d domain.DeviceWithDetails
-	err := r.db.QueryRow(ctx, query, userID, name, deviceType, isThisDevice, apiToken).Scan(
-		&d.ID, &d.Name, &d.DeviceType, &d.IsThisDevice, &d.APIToken, &d.IsActive, &d.LastSeenAt, &d.CreatedAt,
+	err := r.db.QueryRow(ctx, query, userID, name, deviceType, isThisDevice, clientUIDPtr, apiToken).Scan(
+		&d.ID, &d.Name, &d.DeviceType, &d.IsThisDevice, &d.ClientUID, &d.APIToken, &d.IsActive, &d.LastSeenAt, &d.CreatedAt,
 	)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrDeviceAlreadyExists
+		}
 		return nil, err
 	}
 	return &d, nil
@@ -121,6 +132,7 @@ func (r *ManagementRepo) GetUserDevices(ctx context.Context, userID int) ([]doma
 			d.device_type,
 			d.is_this_device,
 			FALSE AS is_connected,
+			d.client_uid,
 			COALESCE(
 				(SELECT array_agg(u.full_name || ' (' || u.email || ')')
 				 FROM device_connections dc
@@ -152,6 +164,7 @@ func (r *ManagementRepo) GetUserDevices(ctx context.Context, userID int) ([]doma
 			d.device_type,
 			FALSE AS is_this_device,
 			TRUE AS is_connected,
+			NULL::varchar AS client_uid,
 			'{}'::text[] AS watchers,
 			d.api_token,
 			d.is_active,
@@ -182,7 +195,7 @@ func (r *ManagementRepo) GetUserDevices(ctx context.Context, userID int) ([]doma
 	for rows.Next() {
 		var d domain.DeviceWithDetails
 		if err := rows.Scan(
-			&d.ID, &d.Name, &d.DeviceType, &d.IsThisDevice, &d.IsConnected, &d.Watchers,
+			&d.ID, &d.Name, &d.DeviceType, &d.IsThisDevice, &d.IsConnected, &d.ClientUID, &d.Watchers,
 			&d.APIToken, &d.IsActive, &d.LastSeenAt, &d.CreatedAt,
 			&d.LastLatitude, &d.LastLongitude, &d.LastSpeed, &d.LastBattery, &d.ActiveRouteID,
 		); err != nil {

@@ -124,7 +124,7 @@ func (s *ManagementService) CreateDevice(ctx context.Context, userID int, req do
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.CreateDevice(ctx, userID, req.Name, req.DeviceType, req.IsThisDevice, apiToken)
+	return s.repo.CreateDevice(ctx, userID, req.Name, req.DeviceType, req.IsThisDevice, req.ClientUID, apiToken)
 }
 
 func (s *ManagementService) ConnectDevice(ctx context.Context, userID int, req domain.ConnectDeviceReq) (*domain.DeviceWithDetails, error) {

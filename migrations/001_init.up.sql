@@ -16,6 +16,7 @@ CREATE TABLE devices (
     name            VARCHAR(100) NOT NULL,
     device_type     VARCHAR(30) NOT NULL DEFAULT 'phone',
     is_this_device  BOOLEAN NOT NULL DEFAULT FALSE,
+    client_uid      VARCHAR(64),
     api_token       VARCHAR(64) UNIQUE NOT NULL,
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     last_seen_at    TIMESTAMPTZ,
@@ -31,10 +32,10 @@ CREATE TABLE device_connections (
     UNIQUE (watcher_id, device_id)
 );
 
--- Лише один пристрій типу "Цей пристрій" на користувача
-CREATE UNIQUE INDEX idx_devices_one_this_device_per_user
-    ON devices (user_id)
-    WHERE is_this_device = TRUE;
+-- Лише один запис "Цей пристрій" на кожен унікальний фізичний девайс (client_uid) у межах акаунта
+CREATE UNIQUE INDEX idx_devices_unique_client_per_user
+    ON devices (user_id, client_uid)
+    WHERE is_this_device = TRUE AND client_uid IS NOT NULL;
 
 -- 3. Збережені маршрути (існують весь час, поки існує пристрій)
 CREATE TABLE routes (

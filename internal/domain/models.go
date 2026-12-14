@@ -29,6 +29,7 @@ type DeviceWithDetails struct {
 	LastSpeed     *float32   `json:"last_speed,omitempty"`
 	LastBattery   *int16     `json:"last_battery,omitempty"`
 	ActiveRouteID *int       `json:"active_route_id,omitempty"`
+	ClientUID     *string    `json:"client_uid"`
 }
 
 type Route struct {
@@ -88,6 +89,7 @@ type CreateDeviceReq struct {
 	Name         string `json:"name" binding:"required,min=2,max=100"`
 	DeviceType   string `json:"device_type" binding:"required,oneof=phone tablet laptop desktop"`
 	IsThisDevice bool   `json:"is_this_device"`
+	ClientUID    string `json:"client_uid"`
 }
 
 type ConnectDeviceReq struct {
