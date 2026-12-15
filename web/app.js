@@ -682,7 +682,9 @@ async function loadDeviceRoutes(deviceId) {
 }
 
 async function renderRouteOnMap(routeId, fitBounds = true) {
-  collapseSidebarOnMobile();
+if (fitBounds) {
+    collapseSidebarOnMobile();
+  }
   activeRenderedRouteId = routeId;
   const res = await apiFetch(`/api/routes/${routeId}`);
   if (!res.ok) return;

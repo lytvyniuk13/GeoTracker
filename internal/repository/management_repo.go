@@ -438,8 +438,8 @@ func (r *ManagementRepo) DeleteRoute(ctx context.Context, routeID, userID int) e
 	res, err := r.db.Exec(ctx, `
 		DELETE FROM routes rt
 		USING devices d
-		LEFT JOIN device_connections dc ON dc.device_id = d.id AND dc.watcher_id = $3
-		WHERE rt.id = $1 AND rt.device_id = d.id AND (d.user_id = $3 OR dc.watcher_id IS NOT NULL)`,
+		LEFT JOIN device_connections dc ON dc.device_id = d.id AND dc.watcher_id = $2
+		WHERE rt.id = $1 AND rt.device_id = d.id AND (d.user_id = $2 OR dc.watcher_id IS NOT NULL)`,
 		routeID, userID,
 	)
 	if err != nil {
