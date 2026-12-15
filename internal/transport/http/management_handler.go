@@ -215,7 +215,7 @@ func (h *ManagementHandler) ListDeviceRoutes(c *gin.Context) {
 
 func (h *ManagementHandler) GetRouteDetails(c *gin.Context) {
 	userID := c.GetInt("user_id")
-	routeID, err := strconv.Atoi(c.Param("id"))
+	routeID, err := strconv.Atoi(c.Param("routeId"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "некоректний ID маршруту"})
 		return
@@ -231,7 +231,7 @@ func (h *ManagementHandler) GetRouteDetails(c *gin.Context) {
 
 func (h *ManagementHandler) RenameRoute(c *gin.Context) {
 	userID := c.GetInt("user_id")
-	routeID, err := strconv.Atoi(c.Param("id"))
+	routeID, err := strconv.Atoi(c.Param("routeId"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "некоректний ID маршруту"})
 		return
@@ -252,7 +252,7 @@ func (h *ManagementHandler) RenameRoute(c *gin.Context) {
 
 func (h *ManagementHandler) DeleteRoute(c *gin.Context) {
 	userID := c.GetInt("user_id")
-	routeID, err := strconv.Atoi(c.Param("id"))
+	routeID, err := strconv.Atoi(c.Param("routeId"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "некоректний ID маршруту"})
 		return
